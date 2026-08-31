@@ -870,20 +870,16 @@
         auth.onAuthStateChanged(async (user) => {
             if (user) {
                 try {
-                    // 1. Fetch user data directly from Firebase Database: users/{uid}
                     const snap = await db.ref('users/' + user.uid).once('value');
                     const userData = snap.val() || {};
                     
-                    // 2. Check if role is 'admin' (case-insensitive) or isAdmin is true
                     const role = String(userData.role || '').toLowerCase().trim();
                     const isAdmin = role === 'admin' || userData.isAdmin === true;
 
                     if (isAdmin) {
-                        // Access Granted based purely on database record
                         document.getElementById('authModal').classList.add('hidden');
                         initAdminDataListeners();
                     } else {
-                        // Access Denied: not an admin in database
                         const errDiv = document.getElementById('authError');
                         errDiv.textContent = 'Access Denied: Account ' + user.email + ' does not have role="admin" in database.';
                         errDiv.style.display = 'block';
@@ -1055,7 +1051,6 @@
 
                 pKeys.forEach(uid => {
                     const p = participants[uid];
-                    // Support multi-player squads or single player entry
                     if (p.players && Array.isArray(p.players)) {
                         p.players.forEach(pl => {
                             html += createPlayerRow(index++, pl.inGameName || pl.ign || 'Gamer', pl.inGameUid || pl.uid || '-', p.name || 'Account');
@@ -1311,7 +1306,7 @@
             db.ref().update(updates).then(() => alert('Preset banners added!'));
         }
 
-        // ─── 3. WITHDRAWALS MANAGEMENT ───
+        // ─── 3. WITHDRAWALS MANAGEMENT (WITH ATOMIC AUTO-REFUND ON REJECTION) ───
         function renderWithdrawalsTable() {
             const tbody = document.getElementById('withdrawalsTableBody');
             let html = '';
@@ -1341,7 +1336,7 @@
                                     <button class="btn-sm btn-action btn-green" onclick="approveWithdrawal('${id}')">Approve & Paid</button>
                                     <button class="btn-sm btn-action" style="background:#e11d48;" onclick="rejectWithdrawal('${id}')">Reject & Refund</button>
                                 </div>
-                            ` : '<span style="color:var(--text-sub); font-size:11px;">Processed</span>'}
+                            ` : `<span style="color:var(--text-sub); font-size:11px;">Processed (${w.status.toUpperCase()})</span>`}
                         </td>
                     </tr>
                 `;
@@ -1351,23 +1346,84 @@
         }
 
         function approveWithdrawal(id) {
-            if (!confirm('Mark withdrawal as APPROVED and PAID?')) return;
-            db.ref('withdrawals/' + id).update({
-                status: 'approved',
-                approvedAt: Date.now()
-            }).then(() => alert('Withdrawal approved.'));
+            const w = withdrawalsData[id];
+            if (!w) return;
+            if (!confirm(`Mark withdrawal of ₹${w.amount} to ${w.upiId} as APPROVED and PAID?`)) return;
+
+            const updates = {};
+            updates['withdrawals/' + id + '/status'] = 'approved';
+            updates['withdrawals/' + id + '/approvedAt'] = Date.now();
+
+            if (w.txId) {
+                updates['transactions/' + w.txId + '/description'] = `✅ Admin Approved & Paid (₹${w.amount} to ${w.upiId})`;
+                updates['transactions/' + w.txId + '/status'] = 'accepted';
+            }
+
+            db.ref().update(updates)
+                .then(() => alert(`✅ Withdrawal of ₹${w.amount} approved and marked as PAID!`))
+                .catch(err => alert('Error: ' + err.message));
         }
 
-        function rejectWithdrawal(id) {
-            if (!confirm('Reject withdrawal and refund amount to player wallet?')) return;
-            db.ref('withdrawals/' + id).update({
-                status: 'rejected',
-                refunded: false,
-                rejectedAt: Date.now()
-            }).then(() => alert('Withdrawal rejected. Refund scheduled.'));
+        // REPAIR: AUTOMATIC WALLET REFUND & TRANSACTION LOGGING
+        async function rejectWithdrawal(id) {
+            const w = withdrawalsData[id];
+            if (!w) return;
+
+            const amt = parseInt(w.amount) || 0;
+            const uid = w.userId;
+            const name = w.userName || 'Gamer';
+
+            if (!confirm(`Reject withdrawal and REFUND ₹${amt} back to ${name}'s wallet?`)) return;
+
+            try {
+                // 1. Fetch current wallet balance from database
+                const userSnap = await db.ref('users/' + uid).once('value');
+                const userVal = userSnap.val() || {};
+                const currentWallet = userVal.wallet || { bonus: 0, deposited: 0 };
+                const curBonus = Number(currentWallet.bonus || 0);
+                const curDeposited = Number(currentWallet.deposited || 0);
+                
+                // Add refunded money back to Deposited balance
+                const newDeposited = curDeposited + amt;
+                const newTotal = curBonus + newDeposited;
+
+                const refundTxId = db.ref().push().key;
+                const updates = {};
+
+                // 2. Mark withdrawal as rejected & refunded
+                updates['withdrawals/' + id + '/status'] = 'rejected';
+                updates['withdrawals/' + id + '/refunded'] = true;
+                updates['withdrawals/' + id + '/refundedAmount'] = amt;
+                updates['withdrawals/' + id + '/rejectedAt'] = Date.now();
+
+                // 3. Refund funds to user's wallet
+                updates['users/' + uid + '/wallet/deposited'] = newDeposited;
+
+                // 4. Update the original withdrawal transaction
+                if (w.txId) {
+                    updates['transactions/' + w.txId + '/status'] = 'rejected';
+                    updates['transactions/' + w.txId + '/description'] = `❌ Admin rejected withdrawal request (₹${amt} refunded to wallet balance)`;
+                }
+
+                // 5. Add a dedicated Refund Transaction log for user history
+                updates['transactions/' + refundTxId] = {
+                    userId: uid,
+                    userName: name,
+                    amount: amt,
+                    type: 'refund',
+                    description: `💰 Refund: Rejected withdrawal request (₹${amt} credited back to balance)`,
+                    timestamp: Date.now()
+                };
+
+                await db.ref().update(updates);
+                alert(`✅ Withdrawal REJECTED and ₹${amt} successfully REFUNDED to ${name}'s wallet!\n\n• New Wallet Balance: ₹${newTotal}`);
+            } catch (err) {
+                console.error('Refund failure:', err);
+                alert('Error rejecting & refunding withdrawal: ' + err.message);
+            }
         }
 
-        // ─── 4. USERS & RANKS MANAGEMENT (REALTIME MULTI-FIELD SYNC) ───
+        // ─── 4. USERS & RANKS MANAGEMENT ───
         function getRankClass(rank) {
             const r = (rank || '').toLowerCase();
             if (r.includes('conqueror')) return 'rank-conqueror';
@@ -1475,7 +1531,6 @@
             }
         }
 
-        // ─── UNIFIED WALLET DEDUCTION ENGINE (BONUS + DEPOSITED AS ONE TOTAL POOL) ───
         function adjustUserWallet(uid, action) {
             const u = usersData[uid];
             if (!u) return;
@@ -1505,19 +1560,17 @@
                 db.ref().update(updates).then(() => alert(`✅ Added ₹${amt} to ${u.name || 'player'}'s wallet!`));
             } else if (action === 'deduct') {
                 if (totalMoney <= 0) {
-                    alert(`❌ Cannot deduct: Player ${u.name || 'player'} has ₹0 total balance (Deposited: ₹0, Bonus: ₹0).`);
+                    alert(`❌ Cannot deduct: Player ${u.name || 'player'} has ₹0 total balance.`);
                     return;
                 }
 
                 let deductAmt = amt;
                 if (deductAmt > totalMoney) {
-                    const proceed = confirm(`⚠️ Requested deduction (₹${deductAmt}) exceeds total money (₹${totalMoney} = ₹${curDeposited} Deposited + ₹${curBonus} Bonus).\n\nDo you want to deduct all remaining ₹${totalMoney}?`);
+                    const proceed = confirm(`⚠️ Requested deduction (₹${deductAmt}) exceeds total money (₹${totalMoney}). Deduct all remaining ₹${totalMoney}?`);
                     if (!proceed) return;
                     deductAmt = totalMoney;
                 }
 
-                // Consider bonus and deposited as ONE unified total money:
-                // Reduce the deducted amount from total money by deducting deposited first, then bonus
                 let newDeposited = curDeposited;
                 let newBonus = curBonus;
 
@@ -1538,18 +1591,12 @@
                     userName: u.name || 'Gamer',
                     amount: -deductAmt,
                     type: 'admin_reduce',
-                    description: `Admin unified deduction (-₹${deductAmt}). Total Money reduced from ₹${totalMoney} ➔ ₹${newTotal}`,
-                    breakdown: {
-                        depositedDeducted: curDeposited - newDeposited,
-                        bonusDeducted: curBonus - newBonus,
-                        previousTotal: totalMoney,
-                        newTotal: newTotal
-                    },
+                    description: `Admin manual deduction (-₹${deductAmt})`,
                     timestamp: Date.now()
                 };
 
                 db.ref().update(updates).then(() => {
-                    alert(`✅ Successfully deducted ₹${deductAmt} from ${u.name || 'player'}'s total money!\n\n• Previous Total: ₹${totalMoney} (Dep: ₹${curDeposited}, Bonus: ₹${curBonus})\n• New Total: ₹${newTotal} (Dep: ₹${newDeposited}, Bonus: ₹${newBonus})`);
+                    alert(`✅ Successfully deducted ₹${deductAmt} from ${u.name || 'player'}'s balance!\n\n• New Total: ₹${newTotal}`);
                 }).catch(err => alert('Error updating wallet: ' + err.message));
             }
         }
