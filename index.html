@@ -26,9 +26,9 @@
             --cyber-cyan: #00f3ff;
             --gold: #ffd700;
             --green-live: #2ecc71;
+            --whatsapp-green: #25D366;
             --text-main: #f1f5f9;
             --text-sub: #94a3b8;
-            --insta-gradient: linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #bc1888 100%);
         }
 
         * {
@@ -356,16 +356,23 @@
             align-items: flex-end;
         }
 
-        .insta-chip {
-            background: var(--insta-gradient);
-            color: #fff;
-            padding: 3px 8px;
+        .wa-chip {
+            background: var(--whatsapp-green);
+            color: #000;
+            padding: 4px 10px;
             border-radius: 6px;
             text-decoration: none;
             font-size: 11px;
+            font-weight: 800;
             display: inline-flex;
             align-items: center;
-            gap: 4px;
+            gap: 5px;
+            box-shadow: 0 0 10px rgba(37, 211, 102, 0.4);
+            transition: 0.2s;
+        }
+        .wa-chip:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 0 16px rgba(37, 211, 102, 0.7);
         }
 
         .action-btns {
@@ -443,10 +450,7 @@
             margin-bottom: 6px;
         }
 
-        .players-modal-card h3 {
-            color: var(--cyber-cyan);
-        }
-
+        .players-modal-card h3 { color: var(--cyber-cyan); }
         .rank-modal-card p, .players-modal-card p {
             font-size: 12px;
             color: var(--text-sub);
@@ -569,9 +573,7 @@
             <h3 id="playersModalTitle">🎮 JOINED PLAYERS (IGN)</h3>
             <p id="playersModalSubtitle">List of all registered players and their in-game names (IGN) & numeric UIDs.</p>
             
-            <div class="players-list-scroll" id="playersListContent">
-                <!-- Players will be rendered here -->
-            </div>
+            <div class="players-list-scroll" id="playersListContent"></div>
 
             <div>
                 <button class="btn-action btn-secondary" style="width: 100%;" onclick="closePlayersModal()">Close</button>
@@ -589,8 +591,7 @@
             <button class="active" onclick="switchAdminTab('tournaments')" id="tabTournaments">🏆 Tournaments</button>
             <button onclick="switchAdminTab('banners')" id="tabBanners">📢 Announcement Banners</button>
             <button onclick="switchAdminTab('withdrawals')" id="tabWithdrawals">💸 Withdrawals</button>
-            <button onclick="switchAdminTab('users')" id="tabUsers">👥 Users & Ranks</button>
-            <a href="index.html" class="switch-link" style="color: var(--cyber-cyan); border-color: var(--cyber-cyan);">🎮 View Player Platform ↗</a>
+            <button onclick="switchAdminTab('users')" id="tabUsers">👥 Users & WhatsApp</button>
             <button onclick="adminLogout()" style="background: rgba(233, 69, 96, 0.2); color: var(--primary-neon); border-color: var(--primary-neon);">🚪 Logout</button>
         </div>
     </div>
@@ -729,8 +730,8 @@
                         <input type="text" id="bBtnText" placeholder="e.g. Join Match ↗" oninput="updateBannerPreview()" />
                     </div>
                     <div class="form-group">
-                        <label>Redirect URL / Instagram</label>
-                        <input type="url" id="bActionUrl" placeholder="https://www.instagram.com/_arena_x_" />
+                        <label>Redirect URL / Action Link</label>
+                        <input type="text" id="bActionUrl" placeholder="#FreeFire : 1v1 or WhatsApp Link" />
                     </div>
                     <div class="form-group" style="grid-column: 1 / -1;">
                         <label>Background Image URL</label>
@@ -802,7 +803,7 @@
                         <thead>
                             <tr>
                                 <th>User</th>
-                                <th>Instagram Profile</th>
+                                <th>WhatsApp Contact</th>
                                 <th>UPI ID</th>
                                 <th>Amount</th>
                                 <th>Date Requested</th>
@@ -821,7 +822,7 @@
         <!-- ═══════════ USERS & RANKS SECTION ═══════════ -->
         <div id="secUsers" class="hidden">
             <div class="card">
-                <h2>👥 Registered Players Database & Rank Tiers</h2>
+                <h2>👥 Registered Players Database & WhatsApp Contacts</h2>
                 <div style="overflow-x: auto;">
                     <table class="data-table">
                         <thead>
@@ -829,7 +830,7 @@
                                 <th>Player Name</th>
                                 <th>Rank Tier</th>
                                 <th>Email</th>
-                                <th>Instagram Link</th>
+                                <th>WhatsApp Number</th>
                                 <th>UPI ID</th>
                                 <th>Bonus</th>
                                 <th>Deposited</th>
@@ -870,20 +871,16 @@
         auth.onAuthStateChanged(async (user) => {
             if (user) {
                 try {
-                    // 1. Fetch user data directly from Firebase Database: users/{uid}
                     const snap = await db.ref('users/' + user.uid).once('value');
                     const userData = snap.val() || {};
                     
-                    // 2. Check if role is 'admin' (case-insensitive) or isAdmin is true
                     const role = String(userData.role || '').toLowerCase().trim();
                     const isAdmin = role === 'admin' || userData.isAdmin === true;
 
                     if (isAdmin) {
-                        // Access Granted based purely on database record
                         document.getElementById('authModal').classList.add('hidden');
                         initAdminDataListeners();
                     } else {
-                        // Access Denied: not an admin in database
                         const errDiv = document.getElementById('authError');
                         errDiv.textContent = 'Access Denied: Account ' + user.email + ' does not have role="admin" in database.';
                         errDiv.style.display = 'block';
@@ -936,25 +933,21 @@
         }
 
         function initAdminDataListeners() {
-            // 1. Tournaments
             db.ref('tournaments').on('value', snap => {
                 tournamentsData = snap.val() || {};
                 renderTournamentsTable();
             });
 
-            // 2. Banners
             db.ref('banners').on('value', snap => {
                 bannersData = snap.val() || {};
                 renderBannersTable();
             });
 
-            // 3. Withdrawals
             db.ref('withdrawals').on('value', snap => {
                 withdrawalsData = snap.val() || {};
                 renderWithdrawalsTable();
             });
 
-            // 4. Users
             db.ref('users').on('value', snap => {
                 usersData = snap.val() || {};
                 renderUsersTable();
@@ -1055,16 +1048,16 @@
 
                 pKeys.forEach(uid => {
                     const p = participants[uid];
-                    // Support multi-player squads or single player entry
+                    const playerPhone = p.phone || p.whatsapp || (usersData[uid] ? (usersData[uid].whatsapp || usersData[uid].phone) : '');
                     if (p.players && Array.isArray(p.players)) {
                         p.players.forEach(pl => {
-                            html += createPlayerRow(index++, pl.inGameName || pl.ign || 'Gamer', pl.inGameUid || pl.uid || '-', p.name || 'Account');
+                            html += createPlayerRow(index++, pl.inGameName || pl.ign || 'Gamer', pl.inGameUid || pl.uid || '-', p.name || 'Account', playerPhone);
                         });
                     } else {
                         const ign = p.inGameName || p.ign || p.playerName || 'Gamer';
                         const inGameUid = p.inGameUid || p.uid || p.playerUid || '-';
                         const accName = p.name || p.userName || 'Account';
-                        html += createPlayerRow(index++, ign, inGameUid, accName);
+                        html += createPlayerRow(index++, ign, inGameUid, accName, playerPhone);
                     }
                 });
 
@@ -1074,7 +1067,9 @@
             document.getElementById('playersModal').classList.remove('hidden');
         }
 
-        function createPlayerRow(num, ign, inGameUid, accName) {
+        function createPlayerRow(num, ign, inGameUid, accName, phone) {
+            const cleanPhone = (phone || '').toString().replace(/\D/g, '');
+            const intlPhone = cleanPhone.length === 10 ? '91' + cleanPhone : cleanPhone;
             return `
                 <div class="player-item-row">
                     <div style="display: flex; align-items: center; gap: 10px;">
@@ -1085,6 +1080,7 @@
                             </div>
                             <div style="font-size: 11px; color: var(--text-sub); margin-top: 3px;">
                                 Player: <strong style="color: #fff;">${accName}</strong>
+                                ${cleanPhone ? ` | <a href="https://wa.me/${intlPhone}" target="_blank" style="color: var(--whatsapp-green); text-decoration: none;">💬 WhatsApp (${cleanPhone})</a>` : ''}
                             </div>
                         </div>
                     </div>
@@ -1216,7 +1212,7 @@
                 title: document.getElementById('bTitle').value.trim() || 'ARENA X TOURNAMENT',
                 tag: document.getElementById('bTag').value.trim() || '🔥 TOURNAMENT',
                 btnText: document.getElementById('bBtnText').value.trim() || 'Join Match ↗',
-                actionUrl: document.getElementById('bActionUrl').value.trim() || 'https://www.instagram.com/_arena_x_',
+                actionUrl: document.getElementById('bActionUrl').value.trim() || '#FreeFire : 1v1',
                 imageUrl: document.getElementById('bImageUrl').value.trim() || 'https://images.unsplash.com/photo-1542751371-adc38448a05e?q=80&w=1200',
                 description: document.getElementById('bDesc').value.trim() || '',
                 active: document.getElementById('bActive').value === 'true',
@@ -1276,7 +1272,7 @@
                     description: 'Compete in daily Free Fire custom room matches and win instant cash prizes!',
                     imageUrl: 'https://images.unsplash.com/photo-1542751371-adc38448a05e?q=80&w=1200',
                     btnText: 'Join Match ↗',
-                    actionUrl: 'https://www.instagram.com/_arena_x_',
+                    actionUrl: '#FreeFire : 1v1',
                     active: true,
                     createdAt: Date.now()
                 },
@@ -1286,7 +1282,7 @@
                     description: 'Daily BGMI tournaments with real-time room credentials and verified winners.',
                     imageUrl: 'https://images.unsplash.com/photo-1511512578047-dfb367046420?q=80&w=1200',
                     btnText: 'Register ↗',
-                    actionUrl: 'https://www.instagram.com/_arena_x_',
+                    actionUrl: '#BGMI : TDM',
                     active: true,
                     createdAt: Date.now() - 1000
                 },
@@ -1296,7 +1292,7 @@
                     description: 'Every newly registered player receives ₹30 bonus cash to enter tournaments instantly!',
                     imageUrl: 'https://images.unsplash.com/photo-1579373903781-fd5c0c30c4cd?q=80&w=1200',
                     btnText: 'Claim Now ↗',
-                    actionUrl: 'https://www.instagram.com/_arena_x_',
+                    actionUrl: '#wallet',
                     active: true,
                     createdAt: Date.now() - 2000
                 }
@@ -1311,7 +1307,7 @@
             db.ref().update(updates).then(() => alert('Preset banners added!'));
         }
 
-        // ─── 3. WITHDRAWALS MANAGEMENT ───
+        // ─── 3. WITHDRAWALS MANAGEMENT (WITH DIRECT WHATSAPP REDIRECT) ───
         function renderWithdrawalsTable() {
             const tbody = document.getElementById('withdrawalsTableBody');
             let html = '';
@@ -1322,6 +1318,13 @@
                 const date = new Date(w.requestedAt || Date.now()).toLocaleString();
                 const isPending = w.status === 'pending';
 
+                const userObj = usersData[w.userId] || {};
+                const rawPhone = (w.whatsapp || w.phone || userObj.whatsapp || userObj.phone || userObj.whatsappNumber || '').toString().trim();
+                const cleanPhone = rawPhone.replace(/\D/g, '');
+                let waIntl = cleanPhone;
+                if (waIntl.length === 10) waIntl = '91' + waIntl;
+                const waUrl = cleanPhone ? `https://wa.me/${waIntl}?text=${encodeURIComponent('Hello ' + (w.userName || 'Gamer') + ', regarding your Arena X withdrawal request of ₹' + w.amount + ' to UPI: ' + (w.upiId || ''))}` : '';
+
                 html += `
                     <tr>
                         <td>
@@ -1329,7 +1332,12 @@
                             <span style="font-size:10.5px; color:var(--text-sub);">${w.userEmail || ''}</span>
                         </td>
                         <td>
-                            ${w.instagramLink ? `<a href="${w.instagramLink}" target="_blank" class="insta-chip">Instagram Profile ↗</a>` : '<span style="color:#64748b;">Not Provided</span>'}
+                            ${cleanPhone ? `
+                                <a href="${waUrl}" target="_blank" class="wa-chip">
+                                    <span>💬</span>
+                                    <span>WhatsApp (${rawPhone}) ↗</span>
+                                </a>
+                            ` : (w.instagramLink ? `<a href="${w.instagramLink}" target="_blank" style="color: var(--cyber-cyan); text-decoration: none;">Instagram ↗</a>` : '<span style="color:#64748b;">Not Provided</span>')}
                         </td>
                         <td><span style="color: var(--cyber-cyan); font-weight: 800;">${w.upiId || '-'}</span></td>
                         <td style="color: var(--green-live); font-size: 14px; font-weight: 800;">₹${w.amount}</td>
@@ -1367,7 +1375,7 @@
             }).then(() => alert('Withdrawal rejected. Refund scheduled.'));
         }
 
-        // ─── 4. USERS & RANKS MANAGEMENT (REALTIME MULTI-FIELD SYNC) ───
+        // ─── 4. USERS & RANKS MANAGEMENT (WITH DIRECT WHATSAPP REDIRECT) ───
         function getRankClass(rank) {
             const r = (rank || '').toLowerCase();
             if (r.includes('conqueror')) return 'rank-conqueror';
@@ -1391,6 +1399,12 @@
                 const currentRank = u.rank || u.rankTier || u.tier || (u.stats && u.stats.rank) || (u.profile && u.profile.rank) || '⚡ BRONZE';
                 const rankCls = getRankClass(currentRank);
 
+                const rawPhone = (u.whatsapp || u.phone || u.whatsappNumber || '').toString().trim();
+                const cleanPhone = rawPhone.replace(/\D/g, '');
+                let waIntl = cleanPhone;
+                if (waIntl.length === 10) waIntl = '91' + waIntl;
+                const waUrl = cleanPhone ? `https://wa.me/${waIntl}?text=${encodeURIComponent('Hello ' + (u.name || 'Gamer') + ', contacting from Arena X Tournament Platform.')}` : '';
+
                 html += `
                     <tr>
                         <td>
@@ -1406,7 +1420,15 @@
                         </td>
                         <td style="font-size: 11px; color: var(--text-sub);">${u.email || '-'}</td>
                         <td>
-                            ${u.instagramLink ? `<a href="${u.instagramLink}" target="_blank" class="insta-chip">Instagram ↗</a>` : '<span style="color:#64748b;">Not Linked</span>'}
+                            ${cleanPhone ? `
+                                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                    <span style="color: var(--whatsapp-green); font-family: monospace; font-weight: 800; font-size: 12.5px;">+91 ${cleanPhone.slice(-10)}</span>
+                                    <a href="${waUrl}" target="_blank" class="wa-chip">
+                                        <span>💬</span>
+                                        <span>WhatsApp ↗</span>
+                                    </a>
+                                </div>
+                            ` : (u.instagramLink ? `<a href="${u.instagramLink}" target="_blank" style="color: #e1306c; text-decoration: none;">Instagram ↗</a>` : '<span style="color:#64748b;">Not Linked</span>')}
                         </td>
                         <td><span style="color: var(--cyber-cyan);">${u.upiId || 'Not set'}</span></td>
                         <td style="color: var(--gold);">₹${wallet.bonus || 0}</td>
@@ -1475,7 +1497,7 @@
             }
         }
 
-        // ─── UNIFIED WALLET DEDUCTION ENGINE (BONUS + DEPOSITED AS ONE TOTAL POOL) ───
+        // ─── UNIFIED WALLET DEDUCTION ENGINE ───
         function adjustUserWallet(uid, action) {
             const u = usersData[uid];
             if (!u) return;
@@ -1516,8 +1538,6 @@
                     deductAmt = totalMoney;
                 }
 
-                // Consider bonus and deposited as ONE unified total money:
-                // Reduce the deducted amount from total money by deducting deposited first, then bonus
                 let newDeposited = curDeposited;
                 let newBonus = curBonus;
 
